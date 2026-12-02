@@ -15,19 +15,12 @@ export const OPTIONAL_SERVICES = [
 
 /** Expected JSON shape emitted by the band on the data characteristic. */
 export interface BandReading {
-  hr: number;   // heart rate (BPM)
-  sys: number;  // systolic blood pressure (mmHg)
-  dia: number;  // diastolic blood pressure (mmHg)
-  temp: number; // body temperature (°C)
-  steps: number;
-  water: number; // millilitres consumed today
-  sleep: number; // hours slept last night
-  dist: number;  // distance travelled today (km)
+  hr?: number;   // heart rate (BPM)
+  sys?: number;  // systolic blood pressure (mmHg)
+  dia?: number;  // diastolic blood pressure (mmHg)
+  temp?: number; // body temperature (°C)
+  steps?: number;
+  water?: number; // millilitres consumed today
+  sleep?: number; // hours slept last night
+  dist?: number;  // distance travelled today (km)
 }
-
-/** Thresholds that trigger an emergency check. Adjust to your needs. */
-export const EMERGENCY_THRESHOLDS = {
-  hrHigh: 130, hrLow: 45,
-  sysHigh: 180, sysLow: 90,
-  tempHigh: 39, tempLow: 35,
-};

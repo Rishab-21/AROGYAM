@@ -11,6 +11,10 @@ import { Capacitor } from '@capacitor/core';
 let LocalNotifications: typeof import('@capacitor/local-notifications').LocalNotifications | null = null;
 
 async function getPlugin() {
+  // Capacitor's native plugin proxy is thenable; returning it from this async
+  // helper on web causes Promise assimilation to call its unsupported .then().
+  // Keep browser builds on the Web Notifications path instead.
+  if (!Capacitor.isNativePlatform()) return null;
   if (LocalNotifications) return LocalNotifications;
   try {
     const mod = await import('@capacitor/local-notifications');
@@ -57,45 +61,47 @@ export async function scheduleMedicineNotification(
   food: string,
   hour: number,
   minute: number,
+  days: number[] = [0, 1, 2, 3, 4, 5, 6],
 ): Promise<boolean> {
   const plugin = await getPlugin();
   if (!plugin) return false;
 
   // Cancel any previous notification for this medicine first
   await cancelMedicineNotification(id);
+  if (!days.length) return false;
 
-  const at = new Date();
-  at.setHours(hour, minute, 0, 0);
-  if (at.getTime() <= Date.now()) {
-    // If the time is already passed today, schedule for tomorrow
-    at.setDate(at.getDate() + 1);
+  const idMapKey = 'arogyam-notification-id-map';
+  let idMap: Record<string, number> = {};
+  try { idMap = JSON.parse(localStorage.getItem(idMapKey) || '{}') as Record<string, number>; } catch { /* recover with a fresh map */ }
+  let notificationBaseId = idMap[String(id)];
+  if (!notificationBaseId) {
+    let nextId = Number(localStorage.getItem('arogyam-notification-id-sequence')) || 1_000_000;
+    if (nextId >= 250_000_000) nextId = 1_000_000;
+    notificationBaseId = nextId;
+    idMap[String(id)] = notificationBaseId;
+    localStorage.setItem(idMapKey, JSON.stringify(idMap));
+    localStorage.setItem('arogyam-notification-id-sequence', String(nextId + 1));
   }
+  const nativeWeekdays = [2, 3, 4, 5, 6, 7, 1]; // App uses Monday=0; Capacitor uses Sunday=1.
+  const notifications = days.map((day) => ({
+    id: notificationBaseId * 8 + day + 1,
+    title: 'Medicine reminder',
+    body: 'Open Arogyam to view your reminder.',
+    schedule: { on: { weekday: nativeWeekdays[day], hour, minute }, allowWhileIdle: true },
+    sound: 'default',
+    smallIcon: 'ic_launcher_foreground',
+    iconColor: '#2E8B57',
+    extra: { medicineId: id, medicineName: name, dosage, food },
+    channelId: 'medicine-reminders-v2',
+    // Avoid sending users into Android's special Alarms & reminders settings.
+    isExactNotification: false,
+    // Allow Android to use an inexact reminder when exact-alarm access is off.
+    isExactMandatory: false,
+    ongoing: false,
+  }));
 
   try {
-    await plugin.schedule({
-      notifications: [
-        {
-          id,
-          title: `💊 ${name} — Time to take your medicine`,
-          body: `${dosage}  ·  ${food}`,
-          schedule: {
-            at,
-            repeats: true,          // Fires every day at this time
-            allowWhileIdle: true,   // Works even when phone is idle/dozing
-          },
-          sound: 'default',
-          smallIcon: 'ic_launcher_foreground',
-          iconColor: '#2E8B57',
-          extra: { medicineId: id, medicineName: name, dosage, food },
-          // Android notification channel settings cannot be changed after the
-          // channel is created. v2 gives existing installs a fresh audible channel.
-          channelId: 'medicine-reminders-v2',
-          isExactNotification: true,
-          isExactMandatory: true,
-          ongoing: false,
-        },
-      ],
-    });
+    await plugin.schedule({ notifications });
     return true;
   } catch (err) {
     console.warn('[Arogyam] Failed to schedule notification:', err);
@@ -119,8 +125,8 @@ export async function scheduleTestNotification(): Promise<boolean> {
         smallIcon: 'ic_launcher_foreground',
         iconColor: '#2E8B57',
         channelId: 'medicine-reminders-v2',
-        isExactNotification: true,
-        isExactMandatory: true,
+        isExactNotification: false,
+        isExactMandatory: false,
       }],
     });
     return true;
@@ -137,7 +143,16 @@ export async function cancelMedicineNotification(id: number): Promise<void> {
   const plugin = await getPlugin();
   if (!plugin) return;
   try {
-    await plugin.cancel({ notifications: [{ id }] });
+    const idMapKey = 'arogyam-notification-id-map';
+    let idMap: Record<string, number> = {};
+    try { idMap = JSON.parse(localStorage.getItem(idMapKey) || '{}') as Record<string, number>; } catch { /* ignore invalid map */ }
+    const notificationBaseId = idMap[String(id)];
+    const ids = notificationBaseId ? Array.from({ length: 7 }, (_, day) => notificationBaseId * 8 + day + 1) : [];
+    // Old versions used millisecond timestamps, which exceed the Android int ID range.
+    if (Number.isInteger(id) && id > 0 && id <= 2_147_483_647) ids.push(id);
+    await plugin.cancel({ notifications: ids.map((notificationId) => ({ id: notificationId })) });
+    delete idMap[String(id)];
+    localStorage.setItem(idMapKey, JSON.stringify(idMap));
   } catch {
     // Ignore if notification didn't exist
   }
@@ -177,7 +192,7 @@ export async function createMedicineNotificationChannel(): Promise<void> {
         name: 'Arogyam Medicine Reminders',
         description: 'Daily medicine alarm reminders from Arogyam',
         importance: 5,         // IMPORTANCE_HIGH — shows as heads-up popup
-        visibility: 1,         // VISIBILITY_PUBLIC — shows on lock screen
+        visibility: 0,         // VISIBILITY_PRIVATE — hide health details on lock screen
         sound: 'default',
         vibration: true,
         lights: true,
@@ -187,6 +202,51 @@ export async function createMedicineNotificationChannel(): Promise<void> {
   } catch {
     // Ignore channel creation errors on non-Android
   }
+}
+
+/** Schedule private, one-shot reminders for an appointment. */
+export async function scheduleAppointmentNotifications(id: number, date: string, time: string, reminderMinutes: number): Promise<boolean> {
+  const plugin = await getPlugin();
+  if (!plugin || !isNative()) return false;
+  try {
+    const permission = await plugin.checkPermissions();
+    if (permission.display !== 'granted' && !(await requestNativeNotificationPermission())) return false;
+  } catch { return false; }
+  await cancelAppointmentNotifications(id);
+  if (!reminderMinutes) return true;
+  const appointmentTime = new Date(`${date}T${time}`).getTime();
+  const now = Date.now();
+  const offsets = reminderMinutes === 1500 ? [1440, 60] : [reminderMinutes];
+  const notifications = offsets.map((minutes, index) => ({
+    id: 800_000_000 + (Math.abs(id) % 10_000_000) * 2 + index,
+    title: 'Upcoming health appointment',
+    body: 'You have an appointment soon. Open Arogyam to see details.',
+    schedule: { at: new Date(appointmentTime - minutes * 60_000), allowWhileIdle: true },
+    sound: 'default', smallIcon: 'ic_launcher_foreground', iconColor: '#2E8B57',
+    channelId: 'medicine-reminders-v2', isExactNotification: false, isExactMandatory: false,
+  })).filter((item) => item.schedule.at.getTime() > now);
+  if (!notifications.length) return true;
+  try { await plugin.schedule({ notifications }); return true; }
+  catch (err) { console.warn('[Arogyam] Failed to schedule appointment reminder:', err); return false; }
+}
+
+/** Rebuild saved daily reminders after a native app restart when access is already granted. */
+export async function rescheduleMedicineNotifications(medicines: Array<{ id: number; name: string; dosage: string; food: string; time: string; scheduleDays: number[]; paused: boolean }>): Promise<void> {
+  const plugin = await getPlugin();
+  if (!plugin || !isNative()) return;
+  try { if ((await plugin.checkPermissions()).display !== 'granted') return; } catch { return; }
+  await createMedicineNotificationChannel();
+  for (const medicine of medicines) {
+    if (medicine.paused) { await cancelMedicineNotification(medicine.id); continue; }
+    const [hour = '0', minute = '0'] = medicine.time.split(':');
+    await scheduleMedicineNotification(medicine.id, medicine.name, medicine.dosage, medicine.food, Number(hour), Number(minute), medicine.scheduleDays);
+  }
+}
+
+export async function cancelAppointmentNotifications(id: number): Promise<void> {
+  const plugin = await getPlugin();
+  if (!plugin) return;
+  try { await plugin.cancel({ notifications: [0, 1].map((index) => ({ id: 800_000_000 + (Math.abs(id) % 10_000_000) * 2 + index })) }); } catch { /* ignore missing reminders */ }
 }
 
 /**

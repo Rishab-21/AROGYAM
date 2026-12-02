@@ -18,6 +18,8 @@ interface BluetoothGatt {
 
 interface BluetoothDevice {
   gatt: BluetoothGatt;
+  addEventListener(type: 'gattserverdisconnected', listener: () => void): void;
+  removeEventListener(type: 'gattserverdisconnected', listener: () => void): void;
 }
 
 interface BluetoothNavigator {
@@ -30,7 +32,7 @@ interface BluetoothNavigator {
  * Connect to the Arogyam health band via Web Bluetooth.
  * Returns a function to disconnect, or null if unsupported.
  */
-export async function connectBand(onReading: (reading: BandReading) => void): Promise<(() => void) | null> {
+export async function connectBand(onReading: (reading: BandReading) => void, onDisconnected?: () => void): Promise<(() => void) | null> {
   if (!('bluetooth' in navigator)) return null;
   try {
     const nav = navigator as unknown as BluetoothNavigator;
@@ -41,14 +43,25 @@ export async function connectBand(onReading: (reading: BandReading) => void): Pr
     const server = await device.gatt.connect();
     const service = await server.getPrimaryService(AROGYAM_SERVICE_UUID);
     const characteristic = await service.getCharacteristic(AROGYAM_DATA_CHAR_UUID);
+    const handleDisconnected = () => onDisconnected?.();
+    device.addEventListener('gattserverdisconnected', handleDisconnected);
     characteristic.addEventListener('characteristicvaluechanged', (event: Event) => {
-      const target = event.target as unknown as { value: { buffer: ArrayBuffer } };
+      const target = event.target as unknown as { value: DataView };
       const decoder = new TextDecoder();
-      const json = decoder.decode(target.value.buffer);
-      try { onReading(JSON.parse(json) as BandReading); } catch { /* ignore malformed frame */ }
+      const view = target.value;
+      const json = decoder.decode(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
+      try {
+        const reading = JSON.parse(json) as Partial<BandReading>;
+        const limits: Record<keyof BandReading, [number, number]> = { hr: [20, 250], sys: [40, 300], dia: [20, 200], temp: [25, 50], steps: [0, 200000], water: [0, 20000], sleep: [0, 24], dist: [0, 1000] };
+        const entries = Object.entries(reading) as [keyof BandReading, unknown][];
+        if (!entries.length || entries.some(([key, value]) => !Object.prototype.hasOwnProperty.call(limits, key) || typeof value !== 'number' || !Number.isFinite(value) || value < limits[key][0] || value > limits[key][1])) return;
+        if ((reading.sys === undefined) !== (reading.dia === undefined)) return;
+        if ((reading.steps !== undefined && !Number.isInteger(reading.steps)) || (reading.water !== undefined && !Number.isInteger(reading.water))) return;
+        onReading(reading as BandReading);
+      } catch { /* ignore malformed frame */ }
     });
     await characteristic.startNotifications();
-    return () => { if (device.gatt.connected) device.gatt.disconnect(); };
+    return () => { device.removeEventListener('gattserverdisconnected', handleDisconnected); if (device.gatt.connected) device.gatt.disconnect(); };
   } catch {
     return null;
   }

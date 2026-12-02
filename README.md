@@ -4,11 +4,13 @@ A mobile-first health PWA for everyday care: medicine reminders, health band rea
 
 ## Getting started
 
-Every launch shows an animated Arogyam logo, then the account screen. Users create an account or log in with a selected-country phone number and password. A Supabase Edge Function creates a confirmed account using a private deterministic email alias internally, while storing the phone number in account metadata; the user enters no email and receives no SMS. Signup asks for the password twice, and password fields block copy and paste actions. Deploy `phone-account` with `npx supabase functions deploy phone-account --project-ref pdbbgjpdxrgdfbngphro`.
+Every launch shows an animated Arogyam logo, then the account screen. Users create an account or log in with a selected-country phone number and password. A Supabase Edge Function creates a confirmed account using a private deterministic email alias internally, while storing the phone number in account metadata; the user enters no email and receives no SMS. Signup asks for the password twice, and password managers and paste are supported.
 
 Profile, medicines, appointments, and a per-day snapshot of activity and available vitals sync to the signed-in user's Supabase account. Existing data on a device is never uploaded to a different account without a merge choice. When signing in on another device, choose the account's saved data to load it. Row Level Security limits each account to its own database rows; this stores one current-day snapshot, not a continuous sensor history.
 
-Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in the app's build environment. The publishable key is designed for client apps; never use a Supabase secret or service-role key in a `VITE_*` variable. For local development, put the two values in `.env`.
+Give Arogyam its own Supabase project, separate from other apps. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in the Arogyam Vercel project's environment variables; keep the same GitHub repository. The publishable key is designed for client apps; never use a Supabase secret or service-role key in a `VITE_*` variable. For local development, put the two values in `.env`.
+
+After linking the new project, apply the database migrations with `npx supabase db push --project-ref <project-ref>`, then deploy both Edge Functions with `npx supabase functions deploy phone-account --project-ref <project-ref>` and `npx supabase functions deploy ai-assistant --project-ref <project-ref>`. Add `GEMINI_API_KEY` as an Edge Function secret in that same project. Do not reuse another app's Supabase project reference or secrets.
 
 ## Bluetooth health band
 
@@ -37,7 +39,7 @@ The band streams a JSON object on the data characteristic:
 | `sleep`| Hours slept last night           |
 | `dist` | Distance travelled today (km)    |
 
-UUIDs and parsing live in `src/config/bluetooth.ts` and `src/lib/bluetooth.ts`. Update the UUIDs there to match your hardware. A simulated band mode is available when no hardware is connected.
+UUIDs and parsing live in `src/config/bluetooth.ts` and `src/lib/bluetooth.ts`. Update the UUIDs there to match your hardware. The app needs a compatible band to show wearable readings; it does not generate simulated health values.
 
 ## AI health assistant
 

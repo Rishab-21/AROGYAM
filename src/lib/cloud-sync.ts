@@ -5,8 +5,8 @@ export type CloudProfile = {
   conditions: string[]; food: string; steps: number; water: number;
   nominee: string; relationship: string; phone: string;
 };
-export type CloudMedicine = { id: number; name: string; dosage: string; time: string; food: string; paused: boolean; taken: boolean };
-export type CloudAppointment = { id: number; title: string; doctor: string; location: string; date: string; time: string };
+export type CloudMedicine = { id: number; name: string; dosage: string; time: string; food: string; scheduleDays: number[]; paused: boolean; taken: boolean };
+export type CloudAppointment = { id: number; title: string; doctor: string; location: string; date: string; time: string; notes: string; reminderMinutes: number };
 export type CloudDailyHealth = {
   date: string; heartRate: number | null; systolic: number | null; diastolic: number | null;
   temperature: number | null; steps: number; water: number; sleep: number | null; distance: number | null;
@@ -34,11 +34,11 @@ export async function loadCloudData(userId: string, localDate: string) {
   } : null;
   const medicines: CloudMedicine[] = (medicineResult.data ?? []).map((item) => ({
     id: Number(item.local_id), name: item.name, dosage: item.dosage, time: String(item.reminder_time).slice(0, 5),
-    food: item.food_instruction, paused: item.is_paused, taken: item.is_taken,
+    food: item.food_instruction, scheduleDays: Array.isArray(item.schedule_days) ? item.schedule_days : [0, 1, 2, 3, 4, 5, 6], paused: item.is_paused, taken: item.is_taken,
   }));
-  const appointments: CloudAppointment[] = (appointmentResult.data ?? []).map((item) => ({
+  const appointments: CloudAppointment[] = (appointmentResult.data ?? []).filter((item) => item.provider_id == null).map((item) => ({
     id: Number(item.local_id), title: item.title, doctor: item.doctor, location: item.location,
-    date: item.appointment_date, time: String(item.appointment_time).slice(0, 5),
+    date: item.appointment_date, time: String(item.appointment_time).slice(0, 5), notes: item.notes ?? '', reminderMinutes: Number(item.reminder_minutes ?? 60),
   }));
   const reading = readingResult.data;
   const dailyHealth: CloudDailyHealth | null = reading ? {
@@ -65,7 +65,7 @@ export async function saveCloudData(userId: string, profile: CloudProfile, medic
   const medicineRows = medicines.map((item) => ({
     user_id: userId, local_id: item.id, name: item.name, dosage: item.dosage,
     reminder_time: item.time, food_instruction: item.food, is_paused: item.paused,
-    is_taken: item.taken, updated_at: now,
+    is_taken: item.taken, schedule_days: item.scheduleDays, updated_at: now,
   }));
   if (medicineRows.length) {
     const result = await supabase.from('medicines').upsert(medicineRows, { onConflict: 'user_id,local_id' });
@@ -73,7 +73,7 @@ export async function saveCloudData(userId: string, profile: CloudProfile, medic
   }
   const appointmentRows = appointments.map((item) => ({
     user_id: userId, local_id: item.id, title: item.title, doctor: item.doctor,
-    location: item.location, appointment_date: item.date, appointment_time: item.time, updated_at: now,
+    location: item.location, appointment_date: item.date, appointment_time: item.time, notes: item.notes, reminder_minutes: item.reminderMinutes, updated_at: now,
   }));
   if (appointmentRows.length) {
     const result = await supabase.from('appointments').upsert(appointmentRows, { onConflict: 'user_id,local_id' });

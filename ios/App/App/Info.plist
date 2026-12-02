@@ -24,6 +24,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Arogyam uses your camera during a video appointment when you choose to join.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Arogyam uses your microphone during an audio or video appointment when you choose to join.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

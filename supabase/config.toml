@@ -3,3 +3,6 @@ verify_jwt = true
 
 [functions.phone-account]
 verify_jwt = false
+
+[functions.appointment-video-token]
+verify_jwt = true

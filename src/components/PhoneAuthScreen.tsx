@@ -1,11 +1,22 @@
 import { useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { ArrowRight, Eye, EyeOff, LockKeyhole, Phone } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, LockKeyhole, Phone, ShieldCheck } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
 type Props = { user: User | null; onContinue: () => void; onUseAnotherAccount: () => void };
 type Mode = 'sign-in' | 'sign-up';
 type Country = { iso: string; name: string; dial: string };
+const CERTIFICATE_MAX_BYTES = 2 * 1024 * 1024;
+const DOCTOR_SPECIALIZATIONS = [
+  'General Physician', 'Cardiology', 'Dermatology', 'Pediatrics', 'Gynecology & Obstetrics',
+  'Orthopedics', 'Neurology', 'Psychiatry', 'Ophthalmology', 'ENT', 'Dentistry',
+  'Gastroenterology', 'Endocrinology', 'Pulmonology', 'Nephrology', 'Urology', 'Oncology', 'Other',
+];
+const NURSE_SPECIALIZATIONS = [
+  'General Nursing', 'Critical Care / ICU', 'Emergency Nursing', 'Pediatric Nursing',
+  'Maternity Nursing', 'Geriatric Nursing', 'Mental Health Nursing', 'Community Health Nursing',
+  'Oncology Nursing', 'Home Care Nursing', 'Other',
+];
 
 const COUNTRIES: Country[] = [
   { iso: 'IN', name: 'India', dial: '+91' }, { iso: 'NP', name: 'Nepal', dial: '+977' },
@@ -55,24 +66,22 @@ function loginEmailForPhone(phone: string) {
   return `phone-${phone.replace(/\D/g, '')}@account.arogyam.invalid`;
 }
 
-function preventClipboard(event: React.ClipboardEvent<HTMLInputElement>) { event.preventDefault(); }
-function preventContextMenu(event: React.MouseEvent<HTMLInputElement>) { event.preventDefault(); }
-
 export default function PhoneAuthScreen({ user, onContinue, onUseAnotherAccount }: Props) {
   const [mode, setMode] = useState<Mode>('sign-in');
   const [phone, setPhone] = useState('');
   const [countryIso, setCountryIso] = useState('IN');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [accountType, setAccountType] = useState<'patient' | 'citizen' | 'doctor' | 'nurse'>('patient');
+  const [professionalName, setProfessionalName] = useState('');
+  const [specialization, setSpecialization] = useState('');
+  const [customSpecialization, setCustomSpecialization] = useState('');
+  const [registrationNumber, setRegistrationNumber] = useState('');
+  const [workplace, setWorkplace] = useState('');
+  const [certificate, setCertificate] = useState<File | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-
-  const blockPasswordClipboard = (event: React.ClipboardEvent<HTMLInputElement>) => preventClipboard(event);
-  const blockPasswordShortcuts = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    const key = event.key.toLowerCase();
-    if (((event.metaKey || event.ctrlKey) && ['c', 'v', 'x'].includes(key)) || (event.shiftKey && key === 'insert')) event.preventDefault();
-  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -86,13 +95,49 @@ export default function PhoneAuthScreen({ user, onContinue, onUseAnotherAccount 
       const normalizedPhone = normalizePhone(phone, country);
       const loginEmail = loginEmailForPhone(normalizedPhone);
       if (mode === 'sign-up') {
+        const professionalType = accountType === 'doctor' || accountType === 'nurse';
+        const finalSpecialization = specialization === 'Other' ? customSpecialization.trim() : specialization;
+        if (professionalType && (!professionalName.trim() || !finalSpecialization || !registrationNumber.trim() || !workplace.trim() || !certificate)) {
+          throw new Error('Complete every professional verification field, including workplace and certificate.');
+        }
+        if (professionalType && certificate && certificate.size >= CERTIFICATE_MAX_BYTES) {
+          throw new Error('The certificate must be smaller than 2 MB. Please choose a smaller PDF or image.');
+        }
+        if (professionalType && certificate && !['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(certificate.type)) {
+          throw new Error('Upload a PDF, JPG, PNG, or WEBP certificate.');
+        }
         const { data, error } = await supabase.functions.invoke<{ ok: boolean; error?: string }>('phone-account', {
-          body: { phone: normalizedPhone, password },
+          body: { phone: normalizedPhone, password, accountType: accountType === 'citizen' ? 'citizen' : 'patient' },
         });
         if (error) throw error;
         if (!data?.ok) throw new Error(data?.error || 'Could not create your account.');
         const { error: signInError } = await supabase.auth.signInWithPassword({ email: loginEmail, password });
         if (signInError) throw signInError;
+        if (accountType === 'patient' || accountType === 'citizen') {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const userId = sessionData.session?.user.id;
+          if (userId) {
+            const { error: roleError } = await supabase.from('user_roles').update({ role: accountType }).eq('user_id', userId);
+            if (roleError) setMessage('Your account is ready. Role settings will finish after the account migration is installed.');
+          }
+        }
+        if (['doctor', 'nurse'].includes(accountType) && certificate) {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const userId = sessionData.session?.user.id;
+          if (!userId) throw new Error('Your account was created. Sign in and submit your professional application from account settings.');
+          const suffix = certificate.name.split('.').pop()?.toLowerCase() || 'bin';
+          const certificatePath = `${userId}/${crypto.randomUUID()}.${suffix}`;
+          const { error: uploadError } = await supabase.storage.from('professional-certificates').upload(certificatePath, certificate, { contentType: certificate.type, upsert: false });
+          if (uploadError) throw new Error(`Your account was created, but the certificate could not be uploaded: ${uploadError.message}`);
+          const { error: applicationError } = await supabase.from('professional_applications').insert({
+            user_id: userId, role: accountType, full_name: professionalName.trim(), specialization: finalSpecialization,
+            registration_number: registrationNumber.trim(), workplace: workplace.trim(), country_code: countryIso, certificate_path: certificatePath,
+          });
+          if (applicationError) throw new Error(`Your certificate was uploaded, but the review request could not be saved: ${applicationError.message}`);
+          setMessage('Application submitted. Your account stays in patient mode until an administrator verifies your certificate.');
+          onContinue();
+          return;
+        }
         setMessage('Account created. Opening your private health space…');
         onContinue();
       } else {
@@ -125,6 +170,48 @@ export default function PhoneAuthScreen({ user, onContinue, onUseAnotherAccount 
       <button type="button" role="tab" aria-selected={mode === 'sign-up'} className={mode === 'sign-up' ? 'active' : ''} onClick={() => { setMode('sign-up'); setMessage(''); }}>Create account</button>
     </div>
     <form className="auth-form" onSubmit={(event) => void submit(event)}>
+      {mode === 'sign-up' && <section className={`signup-role-section ${accountType === 'doctor' || accountType === 'nurse' ? 'professional-signup-section' : ''}`} aria-labelledby="signup-role-heading">
+        <div className="signup-section-heading"><span className="signup-section-icon"><ShieldCheck size={18} /></span><div><strong id="signup-role-heading">Your account type</strong><small>Choose the option that describes you</small></div></div>
+        <label className="auth-label"><span className="auth-label-title">I am joining as <span className="field-required">Required</span></span>
+          <select value={accountType} onChange={(event) => { setAccountType(event.target.value as typeof accountType); setSpecialization(''); setCustomSpecialization(''); }}>
+            <option value="patient">Patient</option><option value="citizen">Normal citizen</option>
+            <option value="doctor">Doctor (verification required)</option><option value="nurse">Nurse (verification required)</option>
+          </select>
+        </label>
+        {(accountType === 'doctor' || accountType === 'nurse') && <div className="professional-fields">
+          <div className="professional-fields-title"><div><strong>Professional verification</strong><span>These required details are sent privately to an administrator for review.</span></div><b>Required</b></div>
+          <label className="auth-label"><span className="auth-label-title">Professional full name <span className="field-required">Required</span></span>
+            <input required autoComplete="name" value={professionalName} onChange={(event) => setProfessionalName(event.target.value)} maxLength={120} placeholder="Name as shown on your registration" />
+          </label>
+          <label className="auth-label"><span className="auth-label-title">Specialization <span className="field-required">Required</span></span>
+            <select required value={specialization} onChange={(event) => { setSpecialization(event.target.value); setCustomSpecialization(''); }}>
+              <option value="">Choose a recommended specialty</option>
+              {(accountType === 'doctor' ? DOCTOR_SPECIALIZATIONS : NURSE_SPECIALIZATIONS).map((item) => <option key={item} value={item}>{item}</option>)}
+            </select>
+          </label>
+          {specialization === 'Other' && <label className="auth-label"><span className="auth-label-title">Your specialization <span className="field-required">Required</span></span>
+            <input required value={customSpecialization} onChange={(event) => setCustomSpecialization(event.target.value)} maxLength={120} placeholder="Enter your specialty" />
+          </label>}
+          <label className="auth-label"><span className="auth-label-title">Professional registration number <span className="field-required">Required</span></span>
+            <input required autoComplete="off" value={registrationNumber} onChange={(event) => setRegistrationNumber(event.target.value)} maxLength={100} placeholder="Number on your current certificate" />
+          </label>
+          <label className="auth-label"><span className="auth-label-title">Workplace (clinic, hospital, or organization) <span className="field-required">Required</span></span>
+            <input required autoComplete="organization" value={workplace} onChange={(event) => setWorkplace(event.target.value)} maxLength={160} placeholder="Where you currently work" />
+          </label>
+          <label className="auth-label"><span className="auth-label-title">Registration certificate <span className="field-required">Required · under 2 MB</span></span>
+            <input required type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(event) => {
+              const selected = event.target.files?.[0] ?? null;
+              if (selected && selected.size >= CERTIFICATE_MAX_BYTES) {
+                setCertificate(null);
+                event.target.value = '';
+                setMessage('Certificate must be smaller than 2 MB. Choose a smaller PDF or image.');
+              } else { setCertificate(selected); setMessage(''); }
+            }} />
+            <small className="field-help">PDF, JPG, PNG, or WEBP. Your document stays private during review.</small>
+          </label>
+          <p className="professional-privacy-note"><LockKeyhole size={15} /> Professional tools stay locked until an administrator verifies your registration.</p>
+        </div>}
+      </section>}
       <label className="auth-label">Phone number
         <span className="auth-phone-entry">
           <span className="auth-country-picker"><span aria-hidden="true">{flagFor(countryIso)}</span><select aria-label="Country" value={countryIso} onChange={(event) => setCountryIso(event.target.value)}>{COUNTRIES.map((country) => <option value={country.iso} key={country.iso}>{country.name} ({country.dial})</option>)}</select><strong>{COUNTRIES.find((country) => country.iso === countryIso)?.dial}</strong></span>
@@ -132,13 +219,13 @@ export default function PhoneAuthScreen({ user, onContinue, onUseAnotherAccount 
         </span>
       </label>
       <label className="auth-label">Password
-        <span className="auth-input-wrap"><LockKeyhole size={18} /><input type={showPassword ? 'text' : 'password'} autoComplete={mode === 'sign-up' ? 'new-password' : 'current-password'} minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} onCopy={blockPasswordClipboard} onCut={blockPasswordClipboard} onPaste={blockPasswordClipboard} onContextMenu={preventContextMenu} onKeyDown={blockPasswordShortcuts} spellCheck={false} /></span>
+        <span className="auth-input-wrap"><LockKeyhole size={18} /><input type={showPassword ? 'text' : 'password'} autoComplete={mode === 'sign-up' ? 'new-password' : 'current-password'} minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} spellCheck={false} /></span>
       </label>
       {mode === 'sign-up' && <label className="auth-label">Confirm password
-        <span className="auth-input-wrap"><LockKeyhole size={18} /><input type={showPassword ? 'text' : 'password'} autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} onCopy={blockPasswordClipboard} onCut={blockPasswordClipboard} onPaste={blockPasswordClipboard} onContextMenu={preventContextMenu} onKeyDown={blockPasswordShortcuts} spellCheck={false} /></span>
+        <span className="auth-input-wrap"><LockKeyhole size={18} /><input type={showPassword ? 'text' : 'password'} autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} spellCheck={false} /></span>
       </label>}
       <button type="button" className="auth-show-password" onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}{showPassword ? 'Hide password' : 'Show password'}</button>
-      <p className="auth-hint">Use at least 8 characters. Copy and paste are disabled in password fields.</p>
+      <p className="auth-hint">Use at least 8 characters. Password managers and paste are supported.</p>
       <button className="primary-button full auth-submit" disabled={busy}>{busy ? 'Please wait…' : mode === 'sign-in' ? 'Log in securely' : 'Create account'}<ArrowRight size={19} /></button>
     </form>
     {message && <p className={`auth-message ${message.includes('created, but') ? 'auth-warning' : ''}`} role="status">{message}</p>}
