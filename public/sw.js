@@ -1,4 +1,6 @@
-const CACHE = 'arogyam-v1';
+// Bump this whenever the app shell changes so installed PWAs and Capacitor
+// WebViews discard stale HTML and JavaScript bundles after an update.
+const CACHE = 'arogyam-v2';
 const ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/IMG_1169.jpeg'];
 
 self.addEventListener('install', (event) => {

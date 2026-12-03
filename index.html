@@ -14,9 +14,22 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
       if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js').catch(() => {});
-        });
+        const isNativeApp = location.protocol === 'capacitor:' || location.hostname === 'localhost';
+        if (isNativeApp) {
+          // Native Capacitor assets are versioned with the installed app. A
+          // persistent service-worker cache can otherwise keep serving an old
+          // index.html and JS bundle after Android/iOS has been updated.
+          navigator.serviceWorker.getRegistrations()
+            .then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())))
+            .catch(() => {});
+          if ('caches' in window) {
+            caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith('arogyam-')).map((key) => caches.delete(key)))).catch(() => {});
+          }
+        } else {
+          window.addEventListener('load', () => {
+            navigator.serviceWorker.register('/sw.js').catch(() => {});
+          });
+        }
       }
     </script>
     <meta property="og:image" content="https://bolt.new/static/og_default.png">
