@@ -28,6 +28,8 @@
 	<string>Arogyam uses your camera during a video appointment when you choose to join.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Arogyam uses your microphone during an audio or video appointment when you choose to join.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Arogyam reads your daily step count to show your activity goal progress.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

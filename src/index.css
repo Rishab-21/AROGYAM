@@ -239,6 +239,11 @@ body { margin: 0; font-family: 'Nunito', system-ui, sans-serif; background: line
 
 .care-check { flex-direction:row!important; align-items:center; margin:12px 0; }
 .care-check input { width:auto; }
+.care-request-time { display:flex; flex-direction:column; gap:9px; margin-top:8px; padding:14px; border:1px solid #dce9e0; border-radius:14px; background:#f8fcf9; }
+.care-request-time>strong { color:#174c34; font-size:14px; }
+.care-request-time label { display:flex; flex-direction:column; gap:6px; color:#4f7462; font-size:12px; font-weight:700; }
+.care-request-time input { width:100%; min-width:0; border:1px solid #dce9e0; border-radius:10px; background:#fff; padding:10px; color:#173f30; font:inherit; }
+.care-request-time button { align-self:flex-start; border:0; }
 .care-slot-list { display:flex; flex-direction:column; gap:8px; margin-top:12px; }
 .care-slot-list button { display:flex; align-items:center; gap:8px; padding:10px; border:1px solid #dce9e0; background:#f8fcf9; border-radius:12px; color:#174c34; text-align:left; }
 .care-slot-list button span { margin-left:auto; font-weight:800; }

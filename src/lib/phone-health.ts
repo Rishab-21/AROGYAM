@@ -10,12 +10,13 @@ type PhoneHealthPlugin = {
 const PhoneHealth = registerPlugin<PhoneHealthPlugin>('PhoneHealth');
 
 export const isNativeAndroid = () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+export const isNativeIOS = () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios';
 export async function startPhoneStepTracking(): Promise<StepReading> {
-  if (!isNativeAndroid()) return { steps: 0, available: false };
+  if (!Capacitor.isNativePlatform()) return { steps: 0, available: false };
   return PhoneHealth.start();
 }
 export async function listenForPhoneSteps(listener: (reading: StepReading) => void) {
-  if (!isNativeAndroid()) return { remove: () => undefined };
+  if (!Capacitor.isNativePlatform()) return { remove: () => undefined };
   return PhoneHealth.addListener('steps', listener);
 }
 export async function listenForPhoneWater(listener: (reading: StepReading) => void) {

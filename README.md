@@ -53,7 +53,7 @@ The app is installable. The manifest is at `public/manifest.webmanifest` and the
 
 ## Phone steps and Android home-screen widget
 
-The native Android app reads steps from the phone's `TYPE_STEP_COUNTER` sensor and asks for Android's Activity Recognition permission. Counts are kept on the device and reset by day. A phone without that sensor will show that step tracking is unavailable; the browser preview cannot access Android's native step sensor.
+The native Android app reads steps from the phone's `TYPE_STEP_COUNTER` sensor and asks for Android Activity Recognition permission. The native iOS app reads today's total with Core Motion and asks for Motion & Fitness access. Counts come from each phone's real step data; a device that does not expose a supported step source will show tracking as unavailable. Browser previews cannot read native phone sensors.
 
 To add the widget on Android, long-press the home screen, open **Widgets**, and choose **Arogyam**. The widget shows today's phone steps and water total, and its **Add 250 ml water** button works without opening the app. The widget is an Android native feature and is not included in the web preview or the iOS target.
 
