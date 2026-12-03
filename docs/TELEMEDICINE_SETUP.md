@@ -15,21 +15,13 @@ Arogyam now has role-gated clinician verification, a verified professional direc
 
    Never expose admin role assignment in public signup or client-side UI.
 3. An administrator reviews a registration certificate in the Care tab. Approval assigns the doctor/nurse role and publishes the profile; rejection leaves that account as a patient. Only verified professionals appear in the directory.
-4. Deploy the `appointment-video-token` Edge Function and updated `phone-account` function. The video-token function requires a signed-in caller.
+4. The public Jitsi demo link does not require an Edge Function or secret. The previous JaaS `appointment-video-token` function is unused by the current Care join buttons.
 
-## Free video provider setup
+## Free video meeting setup
 
-The integration uses Jitsi as a Service (JaaS), whose current developer plan includes up to 25 monthly active users. A trusted adult who owns the project should check the current terms and any usage charges before enabling it. Public `meet.jit.si` is not used because Jitsi says it is for testing, not production.
+Confirmed video appointments use an appointment-specific Jitsi Meet link, derived from the appointment ID, so both participants get the same room without API credentials. Selecting **Join** opens the meeting in the browser or Jitsi client; **Copy meeting link** lets the patient and clinician share the invite. Jitsi's IFrame API supports room-specific links. On meet.jit.si, the first person may need to authenticate with Google, GitHub, or Facebook or wait for a moderator. This public service is for a project demo, not private medical consultations; anyone who receives the link may join, and the service does not guarantee availability.
 
-Create the JaaS app and API key, then store these values only as Supabase Edge Function secrets:
-
-- `JAAS_APP_ID`
-- `JAAS_API_KEY_ID` — the key ID suffix only (the part after the slash in the complete JaaS `kid`)
-- `JAAS_PRIVATE_KEY` — PKCS#8 PEM private key, with newlines preserved or encoded as `\\n`
-
-If the downloaded key is PKCS#1 (`BEGIN RSA PRIVATE KEY`), convert it to PKCS#8 before adding it as a secret. Never place the private key in Vite variables, app code, Git, or chat. Then deploy `appointment-video-token`.
-
-The function issues a short-lived JWT for one appointment room to only the signed-in patient or assigned verified clinician. It checks confirmed status, participant identity, and the join window, disables recording/transcription features, and stores only the room identifier and expiry. The call view asks for explicit consent before sending audio/video to 8x8. The free tier is a prototype option and is not a statement of compliance with healthcare privacy laws.
+Aarogyam only exposes joining from 10 minutes before the appointment through its scheduled end. Because meet.jit.si is a public service and the app does not control its servers, it cannot force-disconnect an ongoing call at the end time. Participants should leave the meeting themselves. Use a paid, appropriately configured telehealth/video provider before real patient use.
 
 ## AI assistant setup
 
