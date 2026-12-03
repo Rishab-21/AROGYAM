@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { CalendarDays, CircleAlert, Clock3, Search, ShieldCheck, Stethoscope } from 'lucide-react';
+import { CalendarDays, CircleAlert, Clock3, RefreshCw, Search, ShieldCheck, Stethoscope } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
 type Props = { user: User | null; onToast: (message: string) => void };
@@ -26,6 +26,8 @@ export default function CarePortal({ user, onToast }: Props) {
   const [pending, setPending] = useState<Application[]>([]);
   const [selected, setSelected] = useState<Professional | null>(null);
   const [busy, setBusy] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const refreshInFlight = useRef(false);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [specialty, setSpecialty] = useState('');
@@ -49,7 +51,9 @@ export default function CarePortal({ user, onToast }: Props) {
 
   const refresh = useCallback(async () => {
     if (!supabase || !user) { setError('Sign in to view appointments and verified professionals.'); return; }
-    setBusy(true); setError('');
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
+    setIsRefreshing(true); setBusy(true); setError('');
     try {
       const roleResult = await supabase.from('user_roles').select('role').eq('user_id', user.id).maybeSingle();
       if (roleResult.error) throw roleResult.error;
@@ -81,7 +85,7 @@ export default function CarePortal({ user, onToast }: Props) {
         : 'Could not load care services. Check your connection and sign-in, then retry.';
       console.error('Care services failed to load', e);
       setError(/schema cache|does not exist|relation .* not found/i.test(message) ? 'The appointment database migration is not installed in this Supabase project yet.' : message);
-    } finally { setBusy(false); }
+    } finally { refreshInFlight.current = false; setIsRefreshing(false); setBusy(false); }
   }, [user]);
 
   useEffect(() => {
@@ -204,7 +208,7 @@ export default function CarePortal({ user, onToast }: Props) {
   if (error) return <div className="care-page"><h1>Appointments & care</h1><div className="care-notice"><CircleAlert /> <div><strong>We couldn’t load Care</strong><p>{error}</p></div></div><p className="care-muted">Check your connection and account, then retry. Only verified professionals are shown here.</p><button className="primary-button" onClick={()=>void refresh()} disabled={busy}>Try again</button></div>;
   if (busy && !role) return <div className="care-page"><h1>Appointments & care</h1><p>Loading account and appointment details…</p></div>;
   return <div className="care-page">
-    <header className="care-heading"><div><span className="care-kicker"><Stethoscope size={16}/> AROGYAM CARE</span><h1>Appointments</h1><p>Find verified care professionals and manage consultations.</p></div><button className="care-refresh" onClick={()=>void refresh()} disabled={busy}>Refresh</button></header>
+    <header className="care-heading"><div><span className="care-kicker"><Stethoscope size={16}/> AROGYAM CARE</span><h1>Appointments</h1><p>Find verified care professionals and manage consultations.</p></div><button className="care-refresh" onClick={()=>void refresh()} disabled={isRefreshing} aria-live="polite"><RefreshCw size={16} className={isRefreshing?'care-refresh-icon is-spinning':'care-refresh-icon'}/>{isRefreshing?'Refreshing…':'Refresh'}</button></header>
     <div className="care-notice"><CircleAlert/><div><strong>For urgent or emergency needs, contact local emergency services.</strong><p>Online appointments do not replace emergency medical care.</p></div></div>
     {role === 'admin' && <section className="care-section"><h2>Professional verification <span>{pending.length} pending</span></h2>{pending.length===0?<p className="care-muted">No applications waiting for review.</p>:pending.map(app=><article className="care-card" key={app.user_id}><strong>{app.full_name}</strong><p>{app.role} · {app.specialization} · Reg. {app.registration_number}</p><p>{app.workplace}</p><div className="care-actions"><button onClick={()=>void openCertificate(app)}>Review certificate</button><button className="care-primary" disabled={busy} onClick={()=>void review(app,true)}>Verify</button><button onClick={()=>void review(app,false)}>Reject</button></div></article>)}</section>}
     {(role==='doctor'||role==='nurse') && <section className="care-section"><h2>Professional workspace</h2>{application?.review_status==='pending'?<div className="care-notice"><Clock3/><div><strong>Verification pending</strong><p>Professional tools and appointment booking stay locked until an admin verifies your registration certificate.</p></div></div>:application?.review_status==='rejected'?<div className="care-notice"><CircleAlert/><div><strong>Application needs attention</strong><p>{application.review_note||'Your application was not approved. Contact support for next steps.'}</p></div></div>:verifiedProvider?<><div className="care-card"><div className="care-row"><strong><ShieldCheck size={18}/> Verified {application?.role}</strong><label>Fee (INR)<input type="number" min="0" value={fee} onChange={e=>setFee(e.target.value)}/></label></div><label className="care-check"><input type="checkbox" checked={videoEnabled} onChange={e=>setVideoEnabled(e.target.checked)}/> Accept video appointments</label><button className="care-primary" onClick={()=>void saveProfile()}>Save professional profile</button></div><div className="care-card care-schedule"><div className="care-schedule-heading"><div><strong>Weekly appointment hours</strong><p>Choose the days and hours patients can request. Aarogyam creates bookable slots in your local time.</p></div><Clock3 size={20}/></div><fieldset className="care-weekdays"><legend>Working days</legend>{[{day:1,label:'Mon'},{day:2,label:'Tue'},{day:3,label:'Wed'},{day:4,label:'Thu'},{day:5,label:'Fri'},{day:6,label:'Sat'},{day:0,label:'Sun'}].map(({day,label})=><button type="button" key={day} className={availabilityDays.includes(day)?'selected':''} aria-pressed={availabilityDays.includes(day)} onClick={()=>setAvailabilityDays(current=>current.includes(day)?current.filter(value=>value!==day):[...current,day])}>{label}</button>)}</fieldset><div className="care-schedule-fields"><label>Start time<input type="time" value={availabilityStartTime} onChange={e=>setAvailabilityStartTime(e.target.value)}/></label><label>End time<input type="time" value={availabilityEndTime} onChange={e=>setAvailabilityEndTime(e.target.value)}/></label><label>Appointment length<select value={availabilityDuration} onChange={e=>setAvailabilityDuration(Number(e.target.value))}><option value={15}>15 minutes</option><option value={30}>30 minutes</option><option value={45}>45 minutes</option><option value={60}>60 minutes</option></select></label><label>Publish ahead<select value={availabilityWeeks} onChange={e=>setAvailabilityWeeks(Number(e.target.value))}><option value={1}>1 week</option><option value={2}>2 weeks</option><option value={4}>4 weeks</option></select></label></div><p className="care-schedule-note">Existing appointment times are kept. Patients can request these slots, and you confirm or suggest another time.</p><button className="care-primary care-schedule-submit" disabled={busy} onClick={()=>void addAvailability()}>{busy?'Publishing…':'Publish availability'}</button></div><h3>Patient requests</h3>{ownBookings.length?ownBookings.map(b=><article className="care-card" key={b.id}><strong>{b.title}</strong><p>{bookedDateLabel(b.appointment_date,b.appointment_time)} · {b.appointment_kind} · {b.appointment_status}</p>{b.notes&&<p>Patient note: {b.notes}</p>}{b.proposed_date&&<p>Waiting for patient to respond to suggested time: {dateLabel(`${b.proposed_date}T${b.proposed_time}Z`)}</p>}<div className="care-actions">{b.appointment_status==='requested'&&!b.proposed_date&&<button className="care-primary" onClick={()=>void changeStatus(b.id,'confirmed')}>Accept requested time</button>}{b.appointment_status==='requested'&&!b.proposed_date&&<button onClick={()=>void changeStatus(b.id,'cancelled')}>Decline</button>}{b.appointment_status==='requested'&&<><select aria-label="Suggest an alternate time" value={alternativeSlot[b.id]||''} onChange={e=>setAlternativeSlot(old=>({...old,[b.id]:e.target.value}))}><option value="">Suggest a different time…</option>{slots.filter(s=>s.professional_id===user?.id).map(s=><option key={s.id} value={s.id}>{dateLabel(s.starts_at)}</option>)}</select><button disabled={!alternativeSlot[b.id]} onClick={()=>void suggestTime(b.id,user!.id)}>{b.proposed_date?'Change suggestion':'Suggest new time'}</button></>}{b.appointment_status==='confirmed'&&<>{b.appointment_kind==='video'&&<button className="care-primary" disabled={callLoading} onClick={()=>void joinVideo(b.id)}>Join consultation</button>}<button onClick={()=>void changeStatus(b.id,'completed')}>Mark completed</button></>}</div></article>):<p className="care-muted">No appointment requests yet.</p>}</>:null}</section>}
