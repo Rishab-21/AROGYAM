@@ -210,7 +210,7 @@ export default function CarePortal({ user, onToast }: Props) {
     window.location.assign(appointmentMeetingUrl(appointmentId));
   }
   async function copyMeetingLink(appointmentId: string) {
-    try { await navigator.clipboard.writeText(appointmentMeetingUrl(appointmentId)); onToast('Private appointment link copied. Share it only with the other participant.'); }
+    try { await navigator.clipboard.writeText(appointmentMeetingUrl(appointmentId)); onToast('Appointment meeting link copied. Share it only with the other participant.'); }
     catch { onToast('Could not copy the link. Use the Join consultation button instead.'); }
   }
 
